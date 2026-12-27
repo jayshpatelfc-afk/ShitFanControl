@@ -14,6 +14,7 @@
         "outputPath": "C:\\Users\\HP-BURG\\Downloads\\OmenMon-0.61.1 (1)\\ShitFanControl\\obj\\",
         "projectStyle": "PackageReference",
         "skipContentFileWrite": true,
+        "UsingMicrosoftNETSdk": false,
         "configFilePaths": [
           "C:\\Users\\HP-BURG\\AppData\\Roaming\\NuGet\\NuGet.Config"
         ],
@@ -25,6 +26,7 @@
         },
         "frameworks": {
           "net48": {
+            "framework": "net48",
             "projectReferences": {}
           }
         },
@@ -36,6 +38,7 @@
       },
       "frameworks": {
         "net48": {
+          "framework": "net48",
           "dependencies": {
             "Microsoft.Management.Infrastructure": {
               "target": "Package",

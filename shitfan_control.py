@@ -10,6 +10,10 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import re
+import time
+from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 APP_DIR = (
     Path(sys.executable).resolve().parent
@@ -138,16 +142,23 @@ class FanController:
             result = self.runner(
                 [str(self.executable)] + list(operations),
                 cwd=str(self.executable.parent),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=60,
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise FanCliError("The OmenMon hardware backend could not run: " + str(error))
         if result.returncode != 0:
+            output = (getattr(result, "stderr", "") or
+                      getattr(result, "stdout", "") or "").strip()
+            detail = " " + output if output else ""
             raise FanCliError(
                 "The hardware backend returned exit code {0}. "
-                "Check its output and verify this model supports the requested BIOS control.".format(
-                    result.returncode
+                "Check administrator access and hardware support.{1}".format(
+                    result.returncode, detail
                 )
             )
     def status(self):
@@ -173,6 +184,27 @@ class FanController:
             "FanLevel={0},{1}".format(cpu_level, gpu_level),
         )
         return cpu_level, gpu_level
+    def read_raw(self, *operations):
+        try:
+            result = self.runner(
+                [str(self.executable)] + list(operations),
+                cwd=str(self.executable.parent),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise FanCliError("The OmenMon hardware backend could not run: " + str(error))
+        if result.returncode != 0:
+            raise FanCliError(
+                "The hardware backend returned exit code {0}. "
+                "Check administrator access and hardware support.".format(result.returncode)
+            )
+        return ((getattr(result, "stdout", "") or "") + "\n" +
+                (getattr(result, "stderr", "") or "")).strip()
 def read_system_telemetry(runner=None):
     runner = runner or subprocess.run
     script = (
@@ -196,6 +228,8 @@ def read_system_telemetry(runner=None):
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=20,
             check=False,
         )
@@ -229,6 +263,8 @@ def read_gpu_telemetry(runner=None, executable=None):
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=False,
         )
@@ -291,6 +327,334 @@ def _with_unit(value, unit):
     if not value or value.strip().lower() in ("n/a", "[n/a]", "not supported"):
         return "Not reported"
     return value + unit
+def parse_ec_rpm(output):
+    rpms = [None, None]
+    for line in (output or "").splitlines():
+        line = line.strip()
+        register = None
+        if re.search(r"(?i)\bRPM0\b|\bRPM1\b", line):
+            register = 0
+        elif re.search(r"(?i)\bRPM2\b|\bRPM3\b", line):
+            register = 1
+        if register is None:
+            continue
+        values = [int(value) for value in re.findall(r"(?<![A-Za-z])\d+(?![A-Za-z])", line)]
+        if values:
+            rpms[register] = values[-1]
+    return rpms
+def parse_bios_temperature(output):
+    return parse_bios_number(output, r"\bTemperature\b")
+def parse_bios_value(output, label_pattern):
+    for line in (output or "").splitlines():
+        if re.search(label_pattern, line, re.IGNORECASE):
+            return line.rsplit(":", 1)[-1].strip()
+    return None
+def parse_bios_number(output, label_pattern):
+    value = parse_bios_value(output, label_pattern)
+    if value is None:
+        return None
+    numbers = re.findall(r"(?<![A-Za-z])\d+(?![A-Za-z])", value)
+    return int(numbers[-1]) if numbers else None
+def parse_bios_fan_data(output):
+    return {
+        "count": parse_bios_number(output, r"\bFan Count\b"),
+        "type": [
+            parse_bios_value(output, r"\bFan #?1 Type\b"),
+            parse_bios_value(output, r"\bFan #?2 Type\b"),
+        ],
+        "levels": [
+            parse_bios_number(output, r"\bFan #?1 Level\b"),
+            parse_bios_number(output, r"\bFan #?2 Level\b"),
+        ],
+        "maximum": parse_bios_value(output, r"\bMaximum Fan Speed\b"),
+    }
+def read_live_snapshot(controller):
+    snapshot = {
+        "rpm": [None, None],
+        "fan_count": None,
+        "fan_type": [None, None],
+        "fan_levels": [None, None],
+        "fan_max": None,
+        "cpu_temp": None,
+        "gpu_temp": None,
+        "gpu_load": None,
+        "gpu_fan": None,
+        "gpu_power": None,
+        "cpu_load": None,
+        "model": "Not reported",
+        "cpu_name": "Not reported",
+        "gpu_name": "Not reported",
+        "acpi_zones": [],
+        "issues": [],
+    }
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        sources = {
+            "backend": executor.submit(
+                controller.read_raw,
+                "-Bios", "Temp", "FanCount", "FanType", "FanLevel", "FanMax",
+                "-Ec", "HPCM", "RPM1(2)", "RPM2(2)",
+            ),
+            "system": executor.submit(read_system_telemetry),
+            "gpu": executor.submit(read_gpu_telemetry),
+        }
+        try:
+            backend_output = sources["backend"].result()
+            snapshot["cpu_temp"] = parse_bios_temperature(backend_output)
+            snapshot["rpm"] = parse_ec_rpm(backend_output)
+            fan_data = parse_bios_fan_data(backend_output)
+            snapshot["fan_count"] = fan_data["count"]
+            snapshot["fan_type"] = fan_data["type"]
+            snapshot["fan_levels"] = fan_data["levels"]
+            snapshot["fan_max"] = fan_data["maximum"]
+        except FanCliError as error:
+            snapshot["issues"].append(str(error))
+        try:
+            system = sources["system"].result()
+            snapshot["model"] = system.get("Model") or "Not reported"
+            snapshot["cpu_name"] = system.get("CpuName") or "Not reported"
+            snapshot["cpu_load"] = system.get("CpuLoadPercent")
+            snapshot["acpi_zones"] = system.get("ThermalZones") or []
+            if snapshot["cpu_temp"] is None and snapshot["acpi_zones"]:
+                snapshot["cpu_temp"] = snapshot["acpi_zones"][0].get("Celsius")
+        except FanCliError as error:
+            snapshot["issues"].append(str(error))
+        try:
+            gpus = sources["gpu"].result()
+            if gpus:
+                (
+                    snapshot["gpu_name"],
+                    snapshot["gpu_temp"],
+                    snapshot["gpu_load"],
+                    snapshot["gpu_fan"],
+                    snapshot["gpu_power"],
+                ) = gpus[0]
+            elif gpus is None:
+                snapshot["gpu_name"] = "NVIDIA telemetry unavailable"
+        except FanCliError as error:
+            snapshot["issues"].append(str(error))
+    return snapshot
+def _temperature_color(value):
+    try:
+        temperature = float(value)
+    except (TypeError, ValueError):
+        return ANSI_CYAN
+    if temperature >= 85:
+        return ANSI_RED
+    if temperature >= 70:
+        return ANSI_YELLOW
+    return ANSI_GREEN
+def _meter(value, maximum, width=18):
+    try:
+        ratio = max(0.0, min(1.0, float(value) / float(maximum)))
+    except (TypeError, ValueError, ZeroDivisionError):
+        ratio = 0.0
+    filled = int(round(ratio * width))
+    return "[" + "#" * filled + "-" * (width - filled) + "]"
+def fan_frame(index, rpm):
+    frames = ("  \\ | /  ", " -- O -- ", "  / | \\  ", " -- O -- ")
+    if rpm is None:
+        return "[ NO DATA ]"
+    if rpm == 0:
+        return "[ STANDBY ]"
+    return frames[index % len(frames)]
+def _dashboard_row(text, width):
+    content_width = width - 4
+    content = str(text)[:content_width].ljust(content_width)
+    return "| " + content + " |"
+def _dashboard_columns(left, right, width):
+    content_width = width - 4
+    left_width = (content_width - 3) // 2
+    right_width = content_width - left_width - 3
+    return _dashboard_row(
+        str(left)[:left_width].ljust(left_width)
+        + "   "
+        + str(right)[:right_width].ljust(right_width),
+        width,
+    )
+def render_cyberpunk_dashboard(snapshot, frame=0, width=None):
+    rpm1 = snapshot.get("rpm", [None, None])[0]
+    rpm2 = snapshot.get("rpm", [None, None])[1]
+    cpu_temp = snapshot.get("cpu_temp")
+    gpu_temp = snapshot.get("gpu_temp")
+    cpu_load = snapshot.get("cpu_load")
+    gpu_load = snapshot.get("gpu_load")
+    rpm1_text = "OFFLINE" if rpm1 is None else "{0:,} RPM".format(rpm1)
+    rpm2_text = "OFFLINE" if rpm2 is None else "{0:,} RPM".format(rpm2)
+    cpu_temp_text = "N/A" if cpu_temp is None else str(cpu_temp) + " C"
+    gpu_temp_text = "N/A" if gpu_temp is None else str(gpu_temp) + " C"
+    cpu_load_text = "N/A" if cpu_load is None else str(cpu_load) + "%"
+    gpu_load_text = "N/A" if gpu_load is None else str(gpu_load) + "%"
+    gpu_fan = _with_unit(snapshot.get("gpu_fan"), "%")
+    gpu_power = _with_unit(snapshot.get("gpu_power"), " W")
+    fan_levels = snapshot.get("fan_levels", [None, None])
+    fan_types = snapshot.get("fan_type", [None, None])
+    fan_count = snapshot.get("fan_count")
+    fan_max = snapshot.get("fan_max") or "N/A"
+    timestamp = datetime.now().strftime("%Y-%m-%d // %H:%M:%S")
+    terminal_width = width or shutil.get_terminal_size((100, 30)).columns
+    panel_width = max(60, min(94, terminal_width - 8))
+    content_width = panel_width - 4
+    column_width = (content_width - 3) // 2
+    meter_width = max(8, min(18, column_width - 23))
+    border = "+" + "=" * (panel_width - 2) + "+"
+    divider = "+" + "-" * (panel_width - 2) + "+"
+    model = str(snapshot.get("model", "Not reported"))
+    if len(model) > 40:
+        model = model[:37] + "..."
+    cpu_name = str(snapshot.get("cpu_name", "Not reported"))[:column_width - 10]
+    gpu_name = str(snapshot.get("gpu_name", "Not reported"))[:column_width - 10]
+    zones = snapshot.get("acpi_zones") or []
+    issues = snapshot.get("issues") or []
+    notice = snapshot.get("notice")
+    fan_type1 = str(fan_types[0] or "FAN 1").upper()
+    fan_type2 = str(fan_types[1] or "FAN 2").upper()
+    fan_level1 = "N/A" if fan_levels[0] is None else str(fan_levels[0])
+    fan_level2 = "N/A" if fan_levels[1] is None else str(fan_levels[1])
+    lines = [
+        border,
+        _dashboard_row(
+            "SHITFAN // NEXUS CONTROL     //     THERMAL MATRIX".center(content_width),
+            panel_width,
+        ),
+        _dashboard_row("LIVE HARDWARE TELEMETRY     //     FAN CONTROL INTERFACE", panel_width),
+        _dashboard_row("", panel_width),
+        _dashboard_columns("NODE  " + model, "CLOCK  " + timestamp, panel_width),
+        _dashboard_columns("CPU  " + cpu_name, "FAN COUNT  " + str(fan_count or "N/A"), panel_width),
+        _dashboard_columns("GPU  " + gpu_name, "MAX FAN  " + str(fan_max), panel_width),
+        divider,
+        _dashboard_columns(fan_type1 + " COOLING ARRAY", fan_type2 + " COOLING ARRAY", panel_width),
+        _dashboard_columns(fan_frame(frame, rpm1), fan_frame(frame + 1, rpm2), panel_width),
+        _dashboard_columns(rpm1_text, rpm2_text, panel_width),
+        _dashboard_columns(
+            "RPM " + _meter(rpm1, 6000, meter_width),
+            "RPM " + _meter(rpm2, 6000, meter_width),
+            panel_width,
+        ),
+        _dashboard_columns("BIOS LEVEL  " + fan_level1, "BIOS LEVEL  " + fan_level2, panel_width),
+        divider,
+        _dashboard_columns(
+            "CPU TEMP  " + cpu_temp_text,
+            "CPU LOAD  " + cpu_load_text,
+            panel_width,
+        ),
+        _dashboard_columns(
+            _meter(cpu_temp, 100, meter_width),
+            _meter(cpu_load, 100, meter_width),
+            panel_width,
+        ),
+        _dashboard_columns(
+            "GPU TEMP  " + gpu_temp_text,
+            "GPU LOAD  " + gpu_load_text,
+            panel_width,
+        ),
+        _dashboard_columns(
+            _meter(gpu_temp, 100, meter_width),
+            _meter(gpu_load, 100, meter_width),
+            panel_width,
+        ),
+        _dashboard_columns("GPU FAN SPEED  " + gpu_fan, "GPU POWER  " + gpu_power, panel_width),
+        divider,
+    ]
+    if zones:
+        for index, zone in enumerate(zones, 1):
+            lines.append(_dashboard_row(
+                "ACPI ZONE {0}  {1}: {2} C".format(
+                    index,
+                    zone.get("Name") or "ACPI thermal zone",
+                    zone.get("Celsius", "N/A"),
+                ),
+                panel_width,
+            ))
+    else:
+        lines.append(_dashboard_row("ACPI TEMPERATURE  NOT EXPOSED BY THIS SYSTEM", panel_width))
+    if notice:
+        lines.append(_dashboard_row("ACTION  " + str(notice), panel_width))
+    if issues:
+        lines.append(_dashboard_row("TELEMETRY WARNING  " + str(issues[0]), panel_width))
+    lines.extend([
+        divider,
+        _dashboard_row("[ A ] AUTO   [ M ] MANUAL   [ S ] MAX FAN   [ R ] REFRESH   [ Q ] QUIT", panel_width),
+        _dashboard_row("Manual fan levels: 1-100% BIOS scale  //  refresh target: 0.5 sec", panel_width),
+        border,
+    ])
+    return "\n".join(lines)
+def style_cyberpunk_dashboard(dashboard, snapshot):
+    styled = []
+    for line in dashboard.splitlines():
+        visible_line = line.lstrip()
+        if visible_line.startswith("+"):
+            accent = ANSI_CYAN
+        elif "SHITFAN // NEXUS" in visible_line or "[ Q ]" in visible_line:
+            accent = ANSI_MAGENTA
+        elif "LIVE HARDWARE" in visible_line or "COOLING ARRAY" in visible_line:
+            accent = ANSI_CYAN
+        elif "CPU TEMP" in visible_line:
+            accent = _temperature_color(snapshot.get("cpu_temp"))
+        elif "GPU TEMP" in visible_line:
+            accent = _temperature_color(snapshot.get("gpu_temp"))
+        elif "RPM " in visible_line or "STANDBY" in visible_line or "NO DATA" in visible_line:
+            accent = ANSI_GREEN if "STANDBY" not in visible_line and "NO DATA" not in visible_line else ANSI_YELLOW
+        else:
+            accent = ANSI_CYAN
+        styled.append(color(line, accent))
+    return "\n".join(styled)
+def place_dashboard(dashboard):
+    terminal = shutil.get_terminal_size((100, 30))
+    lines = dashboard.splitlines()
+    widest = max((len(line) for line in lines), default=0)
+    horizontal_margin = max(0, (terminal.columns - widest) // 2)
+    vertical_margin = max(0, (terminal.lines - len(lines)) // 2)
+    prefix = " " * horizontal_margin
+    return "\n" * vertical_margin + "\n".join(prefix + line for line in lines)
+def run_dashboard_action(key, controller):
+    if key == "m":
+        cpu_percent = int(input("CPU fan level [1-100%]: ").strip())
+        gpu_percent = int(input("GPU fan level [1-100%]: ").strip())
+        cpu_level, gpu_level = controller.manual(cpu_percent, gpu_percent)
+        return "Manual applied - CPU {0}, GPU {1}".format(cpu_level, gpu_level)
+    if key == "a":
+        mode = input("BIOS profile [Default/Performance/Cool]: ").strip()
+        controller.auto(mode or "Default")
+        return "Automatic profile restored."
+    if key == "s":
+        controller.maximum_speed()
+        return "Maximum fan mode requested."
+    if key == "r":
+        return "Telemetry refreshed."
+    return None
+def live_dashboard(controller, interval=0.5):
+    frame = 0
+    notice = None
+    try:
+        import msvcrt
+    except ImportError:
+        msvcrt = None
+    try:
+        while True:
+            refresh_started = time.monotonic()
+            snapshot = read_live_snapshot(controller)
+            snapshot["notice"] = notice
+            dashboard = render_cyberpunk_dashboard(snapshot, frame)
+            dashboard = place_dashboard(dashboard)
+            dashboard = style_cyberpunk_dashboard(dashboard, snapshot)
+            print("\033[2J\033[H" + dashboard, end="", flush=True)
+            if msvcrt is not None and msvcrt.kbhit():
+                key = msvcrt.getwch().lower()
+                if key == "q":
+                    break
+                try:
+                    notice = run_dashboard_action(key, controller) or notice
+                except (FanCliError, ValueError) as error:
+                    notice = "Control error: " + str(error)
+            remaining = interval - (time.monotonic() - refresh_started)
+            if remaining > 0:
+                time.sleep(remaining)
+            frame += 1
+    except KeyboardInterrupt:
+        pass
+    finally:
+        print("\033[0m\033[2J\033[H", end="", flush=True)
+    return 0
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="shitfan_control.py",
@@ -298,7 +662,9 @@ def build_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
+            "  python shitfan_control.py\n"
             "  python shitfan_control.py status\n"
+            "  python shitfan_control.py menu\n"
             "  python shitfan_control.py auto --mode Performance\n"
             "  python shitfan_control.py manual --cpu 70 --gpu 65\n\n"
             "Fan percentages map to configured BIOS levels, not guaranteed PWM duty. "
@@ -307,6 +673,15 @@ def build_parser():
     )
     commands = parser.add_subparsers(dest="command", title="commands")
     commands.add_parser("status", help="show fan state, RPM registers, and telemetry")
+    commands.add_parser("menu", help="open the interactive fan control menu")
+    live_parser = commands.add_parser("live", help="open animated cyberpunk live telemetry dashboard")
+    live_parser.add_argument(
+        "--interval",
+        type=float,
+        default=0.5,
+        metavar="SECONDS",
+        help="dashboard refresh interval in seconds (default: 0.5)",
+    )
     auto_parser = commands.add_parser("auto", help="restore automatic fan control")
     auto_parser.add_argument(
         "--mode",
@@ -329,9 +704,17 @@ def is_admin():
     except (AttributeError, OSError):
         return False
 def relaunch_as_admin():
-    parameters = subprocess.list2cmdline(
-        [str(Path(__file__).resolve())] + sys.argv[1:]
+    launch_target = (
+        Path(sys.executable).resolve()
+        if getattr(sys, "frozen", False)
+        else Path(__file__).resolve()
     )
+    launch_parameters = (
+        sys.argv[1:]
+        if getattr(sys, "frozen", False)
+        else [str(launch_target)] + sys.argv[1:]
+    )
+    parameters = subprocess.list2cmdline(launch_parameters)
     result = ctypes.windll.shell32.ShellExecuteW(
         None, "runas", sys.executable, parameters, str(APP_DIR), 1
     )
@@ -374,13 +757,7 @@ def interactive_menu(controller):
                 controller.maximum_speed()
                 print_result("Maximum fan mode requested.", ANSI_YELLOW)
             elif choice == "4":
-                print_panel("FAN STATUS", ["Reading BIOS fan state and EC RPM registers..."], ANSI_YELLOW)
-                controller.status()
-                print_panel(
-                    "SYSTEM TELEMETRY",
-                    format_telemetry(read_system_telemetry(), read_gpu_telemetry()).splitlines(),
-                    ANSI_CYAN,
-                )
+                live_dashboard(controller)
             elif choice in ("q", "quit", "exit"):
                 return 0
             else:
@@ -405,19 +782,18 @@ def main(argv=None):
         controller = FanController(executable, minimum, maximum)
         print_banner()
         if args.command is None:
+            return live_dashboard(controller)
+        if args.command == "menu":
             return interactive_menu(controller)
         if args.command == "status":
-            print_panel(
-                "FAN STATUS",
-                ["Reading BIOS fan state and EC RPM registers..."],
-                ANSI_YELLOW,
-            )
-            controller.status()
-            print_panel(
-                "SYSTEM TELEMETRY",
-                format_telemetry(read_system_telemetry(), read_gpu_telemetry()).splitlines(),
-                ANSI_CYAN,
-            )
+            snapshot = read_live_snapshot(controller)
+            dashboard = render_cyberpunk_dashboard(snapshot)
+            dashboard = place_dashboard(dashboard)
+            print("\033[2J\033[H" + style_cyberpunk_dashboard(dashboard, snapshot), flush=True)
+        elif args.command == "live":
+            if args.interval < 0.25:
+                raise FanCliError("Live dashboard interval must be at least 0.25 seconds.")
+            live_dashboard(controller, args.interval)
         elif args.command == "auto":
             controller.auto(args.mode)
             print_result("Automatic fan control restored.")
