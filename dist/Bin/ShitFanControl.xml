@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?> 
+<OmenMon>
+    <Config>
+
+        
+        <AutoConfig>false</AutoConfig>
+
+        
+        <AutoStartup>true</AutoStartup>
+
+        
+        <BiosErrorReporting>true</BiosErrorReporting>
+
+        
+
+        
+        <ColorPresets>
+            <Preset Name="DefaultOem">0F84FA:710FFA:F9350F:FAAC0F</Preset>
+            <Preset Name="DefaultApp">0080FF:00FF00:00FF00:FFFFFF</Preset>
+            <Preset Name="All Amber">FF8800:FF8800:FF8800:FF8800</Preset>
+            <Preset Name="All White">FFFFFF:FFFFFF:FFFFFF:FFFFFF</Preset>
+            <Preset Name="Cyan Magenta Yellow">FFFF00:FF0080:3AE5E7:FFFF00</Preset>
+            <Preset Name="Red Green Blue">0000FF:00FF00:FF0000:FFFFFF</Preset>
+        </ColorPresets>
+
+        
+
+        
+        <EcFailLimit>15</EcFailLimit>
+
+        
+        <EcMonInterval>1000</EcMonInterval>
+
+        
+        <EcMutexTimeout>200</EcMutexTimeout>
+
+        
+        <EcRetryLimit>3</EcRetryLimit>
+
+        
+        <EcWaitLimit>30</EcWaitLimit>
+
+        
+
+        
+        <FanCountdownExtendAlways>false</FanCountdownExtendAlways>
+
+        
+        <FanCountdownExtendInterval>120</FanCountdownExtendInterval>
+
+        
+        <FanCountdownExtendThreshold>5</FanCountdownExtendThreshold>
+
+        
+        <FanLevelMax>55</FanLevelMax>
+        <FanLevelMin>20</FanLevelMin>
+
+        
+        <FanLevelNeedManual>false</FanLevelNeedManual>
+
+        
+        <FanLevelUseEc>false</FanLevelUseEc>
+
+        
+        <FanProgramDefault>Power</FanProgramDefault>
+
+        
+        <FanProgramDefaultAlt>Silent</FanProgramDefaultAlt>
+
+        
+        <FanProgramModeCheckFirst>false</FanProgramModeCheckFirst>
+
+        
+        <FanProgramSuspend>true</FanProgramSuspend>
+
+        
+        <FanPrograms>
+            <Program Name="Power">
+                <FanMode>Performance</FanMode>
+                <GpuPower>Maximum</GpuPower>
+                <Level Temperature="00"><Cpu>00</Cpu><Gpu>00</Gpu></Level>
+                <Level Temperature="36"><Cpu>21</Cpu><Gpu>00</Gpu></Level>
+                <Level Temperature="39"><Cpu>22</Cpu><Gpu>22</Gpu></Level>
+                <Level Temperature="42"><Cpu>23</Cpu><Gpu>24</Gpu></Level>
+                <Level Temperature="45"><Cpu>24</Cpu><Gpu>26</Gpu></Level>
+                <Level Temperature="48"><Cpu>25</Cpu><Gpu>27</Gpu></Level>
+                <Level Temperature="51"><Cpu>26</Cpu><Gpu>29</Gpu></Level>
+                <Level Temperature="54"><Cpu>28</Cpu><Gpu>31</Gpu></Level>
+                <Level Temperature="57"><Cpu>30</Cpu><Gpu>33</Gpu></Level>
+                <Level Temperature="60"><Cpu>32</Cpu><Gpu>35</Gpu></Level>
+                <Level Temperature="63"><Cpu>34</Cpu><Gpu>37</Gpu></Level>
+                <Level Temperature="66"><Cpu>36</Cpu><Gpu>40</Gpu></Level>
+                <Level Temperature="69"><Cpu>38</Cpu><Gpu>43</Gpu></Level>
+                <Level Temperature="72"><Cpu>41</Cpu><Gpu>46</Gpu></Level>
+                <Level Temperature="75"><Cpu>44</Cpu><Gpu>49</Gpu></Level>
+                <Level Temperature="78"><Cpu>47</Cpu><Gpu>52</Gpu></Level>
+                <Level Temperature="81"><Cpu>50</Cpu><Gpu>55</Gpu></Level>
+                <Level Temperature="84"><Cpu>55</Cpu><Gpu>57</Gpu></Level>
+            </Program>
+            <Program Name="Silent">
+                <FanMode>Default</FanMode>
+                <GpuPower>Minimum</GpuPower>
+                <Level Temperature="00"><Cpu>21</Cpu><Gpu>00</Gpu></Level>
+                <Level Temperature="50"><Cpu>25</Cpu><Gpu>00</Gpu></Level>
+                <Level Temperature="55"><Cpu>25</Cpu><Gpu>25</Gpu></Level>
+                <Level Temperature="60"><Cpu>30</Cpu><Gpu>30</Gpu></Level>
+                <Level Temperature="65"><Cpu>35</Cpu><Gpu>35</Gpu></Level>
+                <Level Temperature="70"><Cpu>40</Cpu><Gpu>40</Gpu></Level>
+                <Level Temperature="75"><Cpu>45</Cpu><Gpu>45</Gpu></Level>
+                <Level Temperature="80"><Cpu>50</Cpu><Gpu>50</Gpu></Level>
+                <Level Temperature="85"><Cpu>55</Cpu><Gpu>57</Gpu></Level>
+            </Program>
+        </FanPrograms>
+
+        
+
+        
+        <GpuPowerDefault>Maximum</GpuPowerDefault>
+
+        
+        <GpuPowerSetInterval>200</GpuPowerSetInterval>
+
+        
+
+        
+        <GuiCloseWindowExit>false</GuiCloseWindowExit>
+
+        
+        <GuiDpiChangeResize>false</GuiDpiChangeResize>
+
+        
+        <GuiDynamicIcon>true</GuiDynamicIcon>
+
+        
+        <GuiDynamicIconHasBackground>true</GuiDynamicIconHasBackground>
+
+        
+        <GuiStayOnTop>false</GuiStayOnTop>
+
+        
+        <GuiSysInfoFontSize>0</GuiSysInfoFontSize>
+
+        
+        <GuiTipDuration>30000</GuiTipDuration>
+
+        
+
+        
+        <KeyCustomAction>
+            <Enabled>false</Enabled>
+            
+            <ExecCmd>cmd.exe</ExecCmd>
+            <ExecArgs>/c start /min "" powershell -WindowStyle Hidden (Add-Type '[DllImport(\"user32.dll\")] public static extern int SendMessage(int hWnd, int hMsg, int wParam, int lParam);' -Name User32 -PassThru)::SendMessage(-1, 0x0112, 0xF170, 2) ^| Out-Null</ExecArgs>
+            <Minimized>true</Minimized>
+        </KeyCustomAction>
+
+        
+        <KeyToggleFanProgram>false</KeyToggleFanProgram>
+
+        
+        <KeyToggleFanProgramCycleAll>true</KeyToggleFanProgramCycleAll>
+
+        
+        <KeyToggleFanProgramShowGuiFirst>true</KeyToggleFanProgramShowGuiFirst>
+
+        
+        <KeyToggleFanProgramSilent>false</KeyToggleFanProgramSilent>
+
+        
+
+        
+        <PresetRefreshRateHigh>165</PresetRefreshRateHigh>
+
+        
+        <PresetRefreshRateLow>60</PresetRefreshRateLow>
+
+        
+
+        
+        <Temperature>
+            <Sensor Name="CPUT" Source="EC" />
+            <Sensor Name="GPTM" Source="EC" />
+            <Sensor Name="BIOS" Source="BIOS" Use="false" />
+            <Sensor Name="RTMP" Source="EC" />
+            <Sensor Name="TMP1" Source="EC" />
+            <Sensor Name="TNT2" Source="EC" />
+            <Sensor Name="TNT3" Source="EC" />
+            <Sensor Name="TNT4" Source="EC" />
+            <Sensor Name="TNT5" Source="EC" />
+        </Temperature>
+
+        
+
+        
+        <UpdateIconInterval>3</UpdateIconInterval>
+
+        
+        <UpdateMonitorInterval>3</UpdateMonitorInterval>
+
+        
+        <UpdateProgramInterval>15</UpdateProgramInterval>
+
+    </Config>
+
+    
+
+    
+
+    <Messages>
+
+        
+
+        
+        
+
+    </Messages>
+
+</OmenMon>

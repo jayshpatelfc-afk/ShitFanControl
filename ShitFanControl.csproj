@@ -40,6 +40,7 @@
     <ItemGroup>
         <Compile Include="$(AssemblyVersionFile)"/>
         <Compile Include="All\Meta.cs"/>
+        <Compile Include="All\Resources.cs"/>
         <Compile Include="App\App.cs"/>
         <Compile Include="App\Cli\Cli.cs"/>
         <Compile Include="App\Cli\CliBios.cs"/>
@@ -102,6 +103,9 @@
     </ItemGroup>
     <ItemGroup>
         <Reference Include="Microsoft.CSharp"/>
+        <Reference Include="Microsoft.Management.Infrastructure">
+            <HintPath>$(NuGetPackageRoot)microsoft.management.infrastructure\3.0.0\ref\net451\Microsoft.Management.Infrastructure.dll</HintPath>
+        </Reference>
         <Reference Include="System"/>
         <Reference Include="System.Drawing"/>
         <Reference Include="System.Windows.Forms"/>

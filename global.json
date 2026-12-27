@@ -1,0 +1,11 @@
+{
+  "sdk": {
+    "version": "8.0.428",
+    "allowPrerelease": false,
+    "rollForward": "disable",
+    "paths": [
+      ".dotnet",
+      "$host$"
+    ]
+  }
+}

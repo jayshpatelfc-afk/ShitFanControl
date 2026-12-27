@@ -14,6 +14,8 @@ namespace OmenMon.Library {
         }
 #region Font Loading
         public static void Add(byte[] resource) {
+            if(resource == null || resource.Length == 0)
+                return;
             IntPtr pointer;
             uint fontCount = FontCount;
             pointer = Marshal.AllocCoTaskMem(resource.Length);
@@ -27,6 +29,8 @@ namespace OmenMon.Library {
 #endregion
 #region Font Retrieval
         public static FontFamily Get(int index) {
+            if(Data == null || Data.Families.Length == 0)
+                return FontFamily.GenericMonospace;
             return Data.Families[index];
         }
         public static Font Get(

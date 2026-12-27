@@ -11,7 +11,11 @@ import subprocess
 import sys
 import textwrap
 import xml.etree.ElementTree as ET
-APP_DIR = Path(__file__).resolve().parent
+APP_DIR = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+)
 DEFAULT_FAN_LEVEL_MIN = 20
 DEFAULT_FAN_LEVEL_MAX = 55
 AUTO_MODES = ("Default", "Performance", "Cool")
@@ -73,13 +77,21 @@ def print_panel(title, rows, accent=ANSI_CYAN, stream=None):
 def print_result(message, accent=ANSI_GREEN):
     print_panel("RESULT", [message], accent)
 def find_backend():
+    current_executable = (
+        Path(sys.executable).resolve()
+        if getattr(sys, "frozen", False)
+        else None
+    )
     for candidate in (
         APP_DIR / "Bin" / "ShitFanControl.exe",
         APP_DIR / "ShitFanControl.exe",
         APP_DIR / "Bin" / "OmenMon.exe",
         APP_DIR / "OmenMon.exe",
     ):
-        if candidate.is_file():
+        if candidate.is_file() and (
+            current_executable is None
+            or candidate.resolve() != current_executable
+        ):
             return candidate
     raise FanCliError(
         "No hardware backend found. Build ShitFanControl.csproj or place the "
@@ -383,13 +395,13 @@ def main(argv=None):
         print("ShitFanControl requires Windows and a supported HP laptop.", file=sys.stderr)
         return 2
     try:
+        executable = find_backend()
+        minimum, maximum = load_fan_levels(executable)
         if not is_admin():
             print("Administrator approval is required; approve the Windows prompt to continue.")
             sys.stdout.flush()
             relaunch_as_admin()
             return 0
-        executable = find_backend()
-        minimum, maximum = load_fan_levels(executable)
         controller = FanController(executable, minimum, maximum)
         print_banner()
         if args.command is None:
