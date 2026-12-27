@@ -44,7 +44,7 @@ def print_banner():
         "SHITFAN CONTROL",
         [
             "HP fan control and hardware telemetry",
-            "OmenMon GPL backend | BIOS + embedded controller",
+            "ShitFanControl GPL backend | BIOS + embedded controller",
             "Fan-off is disabled for safety",
         ],
         ANSI_CYAN,

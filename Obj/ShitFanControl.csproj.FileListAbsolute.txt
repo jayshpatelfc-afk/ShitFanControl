@@ -1,2 +1,4 @@
 C:\Users\HP-BURG\Downloads\OmenMon-0.61.1 (1)\OmenMon-0.61.1\Obj\ShitFanControl.csproj.AssemblyReference.cache
 C:\Users\HP-BURG\Downloads\OmenMon-0.61.1 (1)\OmenMon-0.61.1\Obj\ShitFanControl.csproj.CoreCompileInputs.cache
+C:\Users\HP-BURG\Downloads\OmenMon-0.61.1 (1)\ShitFanControl\Obj\ShitFanControl.csproj.AssemblyReference.cache
+C:\Users\HP-BURG\Downloads\OmenMon-0.61.1 (1)\ShitFanControl\Obj\ShitFanControl.csproj.CoreCompileInputs.cache
